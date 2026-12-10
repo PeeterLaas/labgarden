@@ -288,64 +288,9 @@ ol.tight{margin:0;padding-left:22px;font-size:14px}
 }
 .labhint{color:var(--muted);font-size:13px;font-weight:400}p.labhint{margin:6px 0}
 
-/* Lab map (lab mode): a floorplan of storage and instruments */
-.labmap-wrap{position:relative}
+/* Lab projects graph scroller (lab mode) */
 .labmap-scroll{overflow-x:auto;border-radius:var(--radius)}
-.labmap{display:block;width:100%;min-width:640px;height:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius)}
-.labmap .room-outline{fill:none;stroke:var(--line);stroke-width:3}
-.labmap .place{cursor:pointer;outline:none}
-.labmap .place rect{fill:var(--surface);stroke:var(--rec-stroke);stroke-width:1.5;transition:stroke-width .15s}
-.labmap .place:hover rect,.labmap .place:focus-visible rect{stroke-width:3}
-.labmap .place.sel rect{stroke:var(--accent);stroke-width:3.5}
-.labmap .place.freezer rect,.labmap .place.freezer80 rect{fill:var(--accent-tint)}
-.labmap .place.freezer80 rect{stroke:var(--ut-deep)}
-.labmap .place.instrument rect{stroke-dasharray:5 3}
-.labmap .place.instrument.busy rect{stroke:var(--danger);stroke-dasharray:none;stroke-width:3}
-.labmap .place.instrument.partly-busy rect{stroke:#B26A00;stroke-dasharray:none;stroke-width:3}
-.labmap .place text{fill:var(--text);font:15px Rubik,system-ui,sans-serif;pointer-events:none}
-.labmap .place text.ico{font-size:22px;fill:var(--accent)}
-.labmap .place text.bd{font-size:15px;fill:var(--muted);font-weight:500}
-.labmap.arranging .place{cursor:grab}.labmap.arranging .place rect{stroke-dasharray:4 3}
-.labmap.arranging{touch-action:none}
-.labplace{position:absolute;top:10px;right:10px;width:340px;max-height:calc(100% - 20px);overflow:auto;box-shadow:var(--shadow);margin:0}
-.labplace h4{margin:14px 0 6px}
-.labplace .btn.big{width:100%;padding:12px;font-size:15px;margin:6px 0}
-.psec{margin-left:calc(var(--d) * 12px)}
-.prow{gap:6px}.prow a{flex:1;min-width:0;overflow-wrap:anywhere}
-.pnote{border-left:3px solid var(--ut-sky);padding:2px 0 2px 10px;margin:6px 0}.pnote p{margin:2px 0}
-.chip.inst-free{color:var(--ok)}.chip.inst-busy{color:var(--danger)}.chip.inst-partly-busy{color:#B26A00}
-@media (max-width:1100px){.labplace{position:static;width:auto;max-height:none;margin-top:12px;box-shadow:none}}
-
-/* Seminar (lab mode) */
-.semhead h2{margin:0;font-weight:500;color:var(--accent)}
-.semperson h3{margin:0 0 8px;font-weight:500}
-.semitem{border-top:1px solid var(--line);padding:10px 0}.semitem:first-of-type{border-top:0}
-.semitem input[type=text]{flex:1;min-width:180px}
-.semgel{display:block;max-width:min(100%,420px);margin:8px 0;border-radius:8px;border:1px solid var(--line)}
-.semnote{border-left-color:var(--accent)}
-.chip.flagged,.chip.sem{color:var(--accent);border-color:var(--accent)}.chip.result{color:var(--ok)}.chip.question{color:#B26A00}
-.sempresent{position:fixed;inset:0;z-index:30;background:var(--surface);color:var(--text);display:flex;flex-direction:column;padding:24px max(16px,5vw);overflow:auto}
-.semslide{flex:1;max-width:1000px;margin:0 auto;width:100%}
-.semslide h1{font-size:clamp(24px,4vw,44px);font-weight:500;color:var(--accent);margin:8px 0 12px}
-.semslide img{display:block;max-width:100%;max-height:52vh;margin:12px 0;border-radius:10px;border:1px solid var(--line)}
-.semslide .big{font-size:clamp(16px,2vw,22px)}
-.semslide form input{flex:1;font-size:16px}
-.semnav{display:flex;justify-content:space-between;gap:12px;max-width:1000px;margin:12px auto 0;width:100%}
-body.sem-presenting{overflow:hidden}
-@media print{
-  body.sem-print .sidebar,body.sem-print .topbar,body.sem-print .tabs,body.sem-print .work-head,body.sem-print #capture,body.sem-print .semhead .labrow,body.sem-print form,body.sem-print .toast,body.sem-print .labtoast{display:none!important}
-  body.sem-print .panel:not(#panel-seminar){display:none!important}
-  body.sem-print .labcard{box-shadow:none;break-inside:avoid}
-}
-.sempresent .btn:disabled{opacity:.35;cursor:default}
-.labmap .place.room rect{fill:var(--accent);fill-opacity:.10;stroke:var(--accent);stroke-width:2}
-.labmap .place.room:hover rect,.labmap .place.room:focus-visible rect{fill-opacity:.2}
-.labmap.haspic .place.room rect{fill-opacity:.18}
-.labmap.haspic .place.room text.nm{font-weight:500;paint-order:stroke;stroke:var(--surface);stroke-width:4px}
-.labmap .grip{fill:var(--accent);stroke:none;cursor:nwse-resize}
-.labmap image.plan{opacity:.9}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .labmap image.plan{filter:invert(.88) hue-rotate(180deg);opacity:.75}}
-.mapcrumbs{font-weight:500}.mapcrumbs .link{font-weight:400}
+/* Ask PAIvik box (lab mode) */
 .labask{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .labask input{flex:1;min-width:0;font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text)}
 .labask input:focus{outline:2px solid var(--accent);outline-offset:1px}
@@ -353,13 +298,9 @@ body.sem-presenting{overflow:hidden}
 .labask-out{flex-basis:100%;font-size:14px;padding:2px 14px}
 .askfound{border-left:4px solid var(--accent)}.askfound ul{margin:6px 0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-/* Manuscripts (lab mode) */
+/* Clickable list cards (feedback) */
 .manucard{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;font:inherit;color:var(--text);cursor:pointer}
 .manucard:hover{border-color:var(--accent)}
-.manuoutline h2,.manuoutline h3,.manudraft h2,.manuoutline h4,.manudraft h3{font-weight:500;margin:14px 0 6px}
-.manuoutline .src{color:var(--accent);font-size:.85em;white-space:nowrap}
-.mdtable{overflow-x:auto}.mdtable table{border-collapse:collapse;font-size:14px}.mdtable th,.mdtable td{border:1px solid var(--line);padding:4px 8px;text-align:left}
-select.manuadd{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);padding:2px 4px}
 /* Lab projects graph (lab mode) */
 .labgraph{display:block;width:100%;min-width:760px;height:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 .labgraph .col{fill:var(--muted);font:500 13px Rubik,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.04em}
@@ -415,19 +356,10 @@ select.manuadd{font:inherit;font-size:13px;border:1px solid var(--line);border-r
 .refrow.pio{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .refrow.pio span{display:flex;flex-direction:column}
 
-/* Lab mode: at a bench screen */
-.benchhere{border-left:4px solid var(--ok)}
-
 /* Lab mode: balance on the run page */
 .balcard .balw{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;margin-left:auto}
 .balst{font-size:13px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
 .bal-ok{color:var(--ok);border-color:var(--ok)}.bal-offline,.bal-over,.bal-under{color:var(--danger);border-color:var(--danger)}
 .balcard input{flex:1;min-width:140px;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}
-
-/* Lab mode: wall screen (display key): the slideshow fills the screen, no controls */
-body.lab-wall .sidebar, body.lab-wall .topbar, body.lab-wall .labtoast { display: none !important; }
-.sempresent.wall { cursor: none; }
-.sempresent.wall .semslide h1 { font-size: clamp(32px, 4.2vw, 64px); }
-.sempresent.wall .big { font-size: clamp(20px, 2vw, 30px); }
 
 .privacy .pwlink{color:inherit;text-decoration:underline}

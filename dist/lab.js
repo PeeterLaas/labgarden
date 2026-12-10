@@ -18,7 +18,7 @@
     on: false, base: '', me: null, cat: null, error: '',
     choice: { title: '', project: '', reference: '', protocol: '', mix: '', primer_f: '', primer_r: '', instrument: '', positive: '', samples: [], more: '', ntc: true, extra_pct: 13, modification: '', volumes: {}, volume_ul: '', template_ul: '' },
     preview: null, runId: null, run: null, people: null, tickWho: 'me', timers: [],
-    refEntry: null, refTimer: null, askFound: null, manus: null, manuId: null, projId: null, graph: null, map: null, level: 0, placeKey: null, arranging: false, stashing: false, sem: null, slide: -1,
+    refEntry: null, refTimer: null, askFound: null, projId: null, graph: null,
     proto: null, protoQ: '', pioResults: null,
     fb: null, fbId: null, fbFilter: 'open', fbFrom: '', fbPic: null, around: null,
   };
@@ -83,35 +83,20 @@
     document.body.classList.add('lab-on');
     $$('[data-lab]').forEach((el) => { el.hidden = false; });
     const pr = $('#lab-print'); if (pr) pr.href = printToday();
-    const shown = location.hash.match(/^#display=([\w-]{20,200})$/);   // a wall screen's display key (after #: never sent in a URL)
-    if (shown) {
-      history.replaceState(null, '', location.pathname + '#seminar');
-      try {
-        await fetch(L.base + 'api/v1/display', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: shown[1] }) });
-      } catch { /* the slideshow says so below if it cannot load */ }
-    }
     try {
       L.me = await api('me');
-      $('.privacy').textContent = L.me.display ? `Wall screen · ${L.me.device}` : `Lab connected · ${L.me.user}`;
-      if (!L.me.display && L.me.auth === 'password' && L.me.gateway) {   // the PAIvik sign-in: change it on the gateway
+      $('.privacy').textContent = `Lab connected · ${L.me.user}`;
+      if (L.me.auth === 'password' && L.me.gateway) {   // the PAIvik sign-in: change it on the gateway
         const a = document.createElement('a');
         a.href = `${L.me.gateway}/account/password`; a.textContent = 'Change password'; a.className = 'pwlink';
         $('.privacy').append(' · ', a);
       }
-      if (L.me.display) { wallShow(); return; }  // a wall screen (display key): the Seminar slideshow, nothing else
     } catch (err) {
       $('.privacy').textContent = err.code === 'SIGN_IN' ? 'Lab: not signed in' : 'Lab server not reachable';
     }
     refreshBadges();
     setInterval(refreshBadges, 60000);
     const q = new URLSearchParams(location.search);
-    if (q.get('b') && q.get('c') && L.me) {  // scanned the QR code on a bench screen: "I am at this bench"
-      history.replaceState(null, '', location.pathname + '#planner');
-      api(`benches/${encodeURIComponent(q.get('b'))}/claim`, { method: 'POST', body: { code: q.get('c') } })
-        .then((r) => { L.atBench = r; toast(`You are at the ${r.bench.name}`); const panel = $('#panel-planner'); if (panel) delete panel.dataset.mode; render('planner'); })
-        .catch((err) => toast(err.message));
-    }
     const asked = q.get('ask');  // e.g. a link Claude made: ?ask=PCR+of+colonies+1-8#planner
     if (asked && L.me) {
       history.replaceState(null, '', location.pathname + location.hash);
@@ -130,7 +115,7 @@
   }
 
   async function refreshBadges() {
-    if (!L.me || L.me.display) return;
+    if (!L.me) return;
     try {
       const p = await api('proposals');
       const b = $('#count-lab-review'); if (b) b.textContent = p.pending || '';
@@ -149,9 +134,6 @@
     } catch { /* ignore */ }
     if (!L.me.has_key) return;
     try {
-      const m = await api('map');  // one call: instruments in use and open notes on the lab map
-      const busy = m.busy || 0;  // all instruments, in every room
-      $('#count-map').textContent = [busy ? `${busy} busy` : '', m.open_notes ? `💬${m.open_notes}` : ''].filter(Boolean).join(' ');
       const plans = await api('plans');
       L.timers = plans.mine.filter((p) => p.booking_end && new Date(p.booking_end) > new Date()).map((p) => ({ id: p.id, title: p.plan.title, end: p.booking_end }));
       tickTimers();
@@ -186,9 +168,6 @@
     if (v === 'ticker') renderTicker();
     else if (v === 'planner') renderPlanner();
     else if (v === 'instruments') renderInstruments();
-    else if (v === 'map') renderMap();
-    else if (v === 'seminar') renderSeminar();
-    else if (v === 'manuscripts') renderManuscripts();
     else if (v === 'labgraph') renderLabGraph();
     else if (v === 'feedback') renderFeedback();
     if (v !== 'feedback') L.fbFrom = v;  // where the person was, for the next report
@@ -212,7 +191,7 @@ ${r.later.length ? `<p class="labhint">Later today: ${r.later.map((x) => `${esc(
 
   // ---------- Who's around (opt-in status board) ----------
   // Not a location tracker: people switch it on for themselves; statuses end by themselves (the end of the day,
-  // or the 'until' date for a conference or leave). Shown on the Ticker and the Lab map.
+  // or the 'until' date for a conference or leave). Shown on the Ticker.
   async function loadAround() { L.around = await api('around').catch(() => null); return L.around; }
 
   function aroundHtml() {
@@ -233,12 +212,11 @@ ${r.later.length ? `<p class="labhint">Later today: ${r.later.map((x) => `${esc(
       : `<p class="labhint">You are not on this board. <button type="button" class="link" data-around-opt="1">Show me here</button> (you choose your status; it ends by itself, and nothing else is recorded).</p>`;
     return `<details class="labcard around" open><summary><b>Who's around</b> <span class="labhint">${a.people.length ? `${a.people.filter((p) => p.state === 'in').length} in the lab` : 'nobody has set a status'}</span></summary>
 ${people ? `<ul class="around-list">${people}</ul>` : ''}${mine}
-<p class="labhint">"In the lab" and "Working elsewhere" end at 20:00; a conference or leave ends on its date. Scanning a bench screen sets "In the lab".</p></details>`;
+<p class="labhint">"In the lab" and "Working elsewhere" end at 20:00; a conference or leave ends on its date.</p></details>`;
   }
 
   // ---------- Ticker ----------
   async function renderTicker() {
-    if (!L.manus) L.manus = await api('manuscripts').catch(() => []);  // for the 📄 Add to manuscript picker
     const panel = $('#panel-ticker');
     if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Loading ticks…</p>';
     try {
@@ -267,12 +245,11 @@ ${Object.entries(days).map(([d, ts]) => `<div class="tickday"><span>${esc(new Da
     const time = new Date(t.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
     const link = L.me ? `${L.me.notebook}/experiments.php?mode=view&id=${t.id}` : '#';
     return `<details class="tick" id="tick-${t.id}"${t.color ? ` style="border-left-color:#${esc(t.color)}"` : ''}>
-<summary><span class="labhint">${esc(time)}</span> <b>${esc(t.title)}</b>${t.category ? ` <span class="chip">${esc(t.category)}</span>` : ''}${t.plan_id ? ' <span class="chip">PCR plan</span>' : ''}${t.comments.length ? ` <span class="chip">💬 ${t.comments.length}</span>` : ''}${t.seminar ? ' <span class="chip sem">⚑ seminar</span>' : ''}
+<summary><span class="labhint">${esc(time)}</span> <b>${esc(t.title)}</b>${t.category ? ` <span class="chip">${esc(t.category)}</span>` : ''}${t.plan_id ? ' <span class="chip">PCR plan</span>' : ''}${t.comments.length ? ` <span class="chip">💬 ${t.comments.length}</span>` : ''}
 <span class="labhint"> · ${esc(t.who)}</span>
 ${t.follows.map((x) => `<div class="chain">↳ follows ${esc(x.title)}</div>`).join('')}${t.next.map((x) => `<div class="chain">→ next: ${esc(x.title)}</div>`).join('')}</summary>
 <div class="tickbody"><p><a href="${esc(link)}" target="_blank" rel="noopener">Open in notebook ↗</a>${t.plan_id ? ` · <a href="#planner" data-lab-run="${t.plan_id}">Open run in Planner</a>` : ''}
-${t.mine ? ` · <button type="button" class="link" data-sem-flag="${t.id}" data-on="${t.seminar ? '0' : '1'}">${t.seminar ? 'Take off the seminar' : '⚑ Show at the seminar'}</button>` : ''}
-${L.manus && L.manus.length ? ` · <select class="manuadd" data-manu-add="${t.id}" aria-label="Add to a manuscript"><option value="">📄 Add to manuscript…</option>${L.manus.map((m) => `<option value="${m.id}">${esc(m.title)}</option>`).join('')}</select>` : ''}</p>
+</p>
 ${t.comments.map((c) => `<div class="cm"><b>${esc(c.who)}</b> <span class="labhint">${esc(new Date(c.at).toLocaleString())}</span><br>${esc(c.text)}</div>`).join('')}
 <form data-lab-form="comment" data-exp="${t.id}" class="labrow"><input type="text" name="text" required maxlength="4000" placeholder="Comment…" aria-label="Comment"><button class="link">Comment</button></form>
 ${t.mine ? `<details><summary class="labhint">＋ Attach next tick</summary><form data-lab-form="tick" data-parent="${t.id}" class="labform">
@@ -311,7 +288,7 @@ ${t.mine ? `<details><summary class="labhint">＋ Attach next tick</summary><for
     const lib = L.cat.library || { recent: [], protocols: [], protocolsio: false };
     const q = (L.protoQ || '').toLowerCase();
     const wg = lib.protocols.filter((r) => !q || r.title.toLowerCase().includes(q));
-    return `<div data-lab-chooser>${benchBanner()}<div class="labcard"><h2>What are you running?</h2>
+    return `<div data-lab-chooser><div class="labcard"><h2>What are you running?</h2>
 <p class="labhint">Pick a protocol. PCR protocols get the master-mix calculator; any other protocol becomes a run with its steps to tick off. Or type what you want in Ask PAIvik above.</p>
 ${lib.recent.length ? `<h3>Recently used</h3><div class="protogrid">${lib.recent.map((r) => protoCard(r, ` · last: ${esc(r.run)} · ${esc(when(r.last))}`)).join('')}</div>` : ''}
 <h3>Workgroup protocols</h3>
@@ -331,18 +308,6 @@ ${lib.protocolsio ? `<form data-lab-form="pio" class="labrow"><input name="ref" 
 <label class="pick"><input type="checkbox" name="pcr"> It is a PCR protocol (use the master-mix calculator)</label>
 <button class="btn">Create and use it</button><p class="labhint">Saved in your team’s Protocols, readable by the workgroup.</p></form></details>
 </div><div id="lab-runs">${runsHtml(plans)}</div>`;
-  }
-
-  // After scanning a bench screen's QR code: pick a run to show there (the screen offers the same).
-  function benchBanner() {
-    const at = L.atBench;
-    if (!at) return '';
-    const until = new Date(at.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `<div class="labcard benchhere"><div class="labrow"><b>You are at the ${esc(at.bench.name)}</b><span class="labhint">until ${esc(until)}</span>
-<button type="button" class="link" data-bench-leave>Leave</button></div>
-${at.runs.length ? `<p class="labhint">Show one of your saved runs there, or plan a new one below and send it from its page:</p>
-<div class="protogrid">${at.runs.map((r) => `<button type="button" class="labcard protocard" data-bench-show="${r.id}"><b>${esc(r.title)}</b><span class="labhint">Show on the ${esc(at.bench.name)}</span></button>`).join('')}</div>`
-    : '<p class="labhint">You have no saved runs yet: plan one below, save it, and send it to the bench from its page.</p>'}</div>`;
   }
 
   function pioHtml() {
@@ -588,7 +553,7 @@ ${r.results.map((x) => `<button type="button" class="refrow" data-ref-pick="${es
           ? `<div class="labcard"><h3>${running ? 'Running' : 'Run finished'} on ${esc(ins ? ins.title : 'the instrument')}</h3><p class="bigclock" data-lab-clock="${esc(p.booking_end)}"></p><p class="labhint">Others see the instrument as busy until then.</p></div>`
           : `<form class="labcard labrow" data-lab-form="start"><b>Start the run</b><label>Run time <input class="n" type="number" name="minutes" min="1" max="1440" value="${esc(plan.kind === 'protocol' ? plan.run_minutes || 60 : plan.recipe.run_minutes || 90)}"> min</label>
 <button class="btn"${ins ? '' : ' disabled'}>▶ Start timer${ins ? ' and book ' + esc(ins.title) : ''}</button>${ins ? '' : `<span class="labhint">No ${plan.kind === 'protocol' ? 'instrument' : 'thermocycler'} was chosen for this run.</span>`}</form>`;
-        act += benchHtml(p) + '<div id="lab-balance"></div>' + (plan.kind === 'protocol' ? '' : gelHtml(p)) + shareHtml(p);
+        act += '<div id="lab-balance"></div>' + (plan.kind === 'protocol' ? '' : gelHtml(p)) + shareHtml(p);
       } else if (p.gel_upload) act += gelHtml(p);
       panel.innerHTML = `<p><a href="#planner" data-lab-back>← Planner</a></p><div class="labcard"><h2>${esc(plan.title)}</h2>
 <p class="labhint">${esc(p.created_by)} · ${esc(p.status)}${exp ? ` · <a href="${esc(exp)}" target="_blank" rel="noopener">experiment ${p.experiment_id} ↗</a>` : ''}</p>${plan.kind === 'protocol'
@@ -631,17 +596,6 @@ ${r.results.map((x) => `<button type="button" class="refrow" data-ref-pick="${es
 <input name="label" maxlength="200" placeholder="What is it? e.g. agarose" aria-label="What was weighed"><button class="btn">Record in this run</button></div></form>`;
   }
 
-  // A bench screen beside the work shows this run step by step; its Next/Done buttons tick the steps in the notebook.
-  function benchHtml(p) {
-    const benches = (L.me && L.me.benches) || [];
-    if (!benches.length) return '';
-    const on = benches.find((b) => b.id === p.bench_id);
-    const n = (p.plan.kind === 'protocol' ? (p.plan.steps || []).length : 0);
-    return `<div class="labcard labrow"><b>Bench screen</b>
-<select data-bench-pick aria-label="Show this run on a bench screen"><option value="">— not shown —</option>${benches.map((b) => `<option value="${esc(b.id)}"${b.id === p.bench_id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
-<span class="labhint">${on ? `On ${esc(on.name)}, step ${(p.bench_step || 0) + 1}${n ? ' of ' + n : ''}. Its Next and Done buttons tick the steps in your experiment.` : 'Show the steps and the timer on the screen beside you.'}</span></div>`;
-  }
-
   function startClocks() {
     $$('[data-lab-clock]').forEach((el) => {
       const end = new Date(el.dataset.labClock).getTime();
@@ -677,8 +631,7 @@ ${p.mine ? '<div class="labrow"><input type="text" name="note" maxlength="500" p
 <label class="pick"><input type="radio" name="mode" value="wg"> The whole workgroup</label><div class="labrow"><button class="btn">Share</button></div></form>`;
   }
 
-  // ---------- Lab map: fridges, freezers, instruments; notes; today's products ----------
-  const ICON = { freezer80: '❄❄', freezer: '❄', fridge: '▯', cabinet: '▦', shelf: '▤', bench: '▭', instrument: '⚙', storage: '▢', room: '⌂' };
+  // ---------- small drawing helper for the project graph ----------
   // Names wrap onto two lines inside the box; longer ones end in an ellipsis (the full name is in the side panel).
   function lines(t, w) {
     const max = Math.max(5, Math.floor(w / 8.6)), words = String(t).split(/\s+/), out = [''];
@@ -691,368 +644,10 @@ ${p.mine ? '<div class="labrow"><input type="text" name="note" maxlength="500" p
     return two;
   }
 
-  async function renderMap() {
-    const panel = $('#panel-map');
-    if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Loading the lab map…</p>';
-    try {
-      [L.map] = await Promise.all([api('map?level=' + L.level), loadAround()]);
-      drawMap(panel);
-      if (L.placeKey && L.map.places.some((x) => x.key === L.placeKey)) openPlace(L.placeKey);
-      else if (L.level) openPlace('s:' + L.level);  // inside a room: its own notes and contents
-      else L.placeKey = null;
-    } catch (err) { problem(panel, err); }
-  }
-
-  function drawMap(panel) {
-    const m = L.map, room = m.trail.length ? m.trail[m.trail.length - 1] : null;
-    const kinds = Object.entries(m.kinds).filter(([k]) => k !== 'instrument').map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
-    const pic = m.picture ? `<image class="plan" href="${esc(L.base)}api/v1/map/picture?level=${m.level}&v=${encodeURIComponent(m.picture.at)}" x="0" y="0" width="${m.w}" height="${m.h}" preserveAspectRatio="none"/>` : '';
-    const box = (p) => {
-      const st = p.state ? ` ${p.state.replace(' ', '-')}` : '';
-      const badges = [p.count ? `${p.count}` : '', p.notes ? `💬${p.notes}` : ''].filter(Boolean).join(' ');
-      const isRoom = p.kind === 'room';
-      const label = lines(p.name, p.w - 16);
-      return `<g class="place ${esc(p.kind)}${st}${p.key === L.placeKey ? ' sel' : ''}" data-place="${esc(p.key)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button"
- aria-label="${esc(p.name)}${isRoom ? ' (room, opens its plan)' : ''}${p.count ? `, ${p.count} stored` : ''}${p.notes ? `, ${p.notes} notes` : ''}${p.state ? `, ${esc(p.state)}` : ''}">
-<rect width="${p.w}" height="${p.h}" rx="${isRoom ? 4 : 10}"/>${isRoom
-  ? label.map((l, i) => `<text x="8" y="${20 + i * 17}" class="nm">${esc(l)}</text>`).join('')
-  : `<text x="10" y="28" class="ico">${ICON[p.kind] || '▢'}</text>${label.map((l, i, a) => `<text x="10" y="${p.h - 12 - (a.length - 1 - i) * 18}" class="nm">${esc(l)}</text>`).join('')}`}
-${badges ? `<text x="${p.w - 8}" y="${isRoom ? p.h - 10 : 26}" class="bd" text-anchor="end">${esc(badges)}</text>` : ''}
-${L.arranging ? `<rect class="grip" data-grip width="16" height="16" x="${p.w - 16}" y="${p.h - 16}" rx="3"/>` : ''}</g>`;
-    };
-    const crumbs = [`<button type="button" class="link" data-map-level="0"${m.level ? '' : ' aria-current="page"'}>Floor</button>`,
-      ...m.trail.map((t, i) => (i === m.trail.length - 1 ? `<b>${esc(t.name)}</b>` : `<button type="button" class="link" data-map-level="${t.id}">${esc(t.name)}</button>`))].join(' › ');
-    panel.innerHTML = `${m.level ? '' : aroundHtml()}<div class="labrow"><b class="mapcrumbs">${crumbs}</b>
-<span class="labhint">${m.places.length ? (m.level ? 'Tap a fridge, freezer or instrument: see what is in it, leave a note, or put today’s products there.' : 'Tap a room to go in, or a fridge or instrument to see it.') : (m.level ? 'Nothing placed in this room yet.' : 'No storage yet: add a room or your first fridge.')}</span>
-<button type="button" class="link" data-map-arrange>${L.arranging ? '✓ Done arranging' : '✥ Arrange'}</button>
-<a class="link" href="#instruments">Instrument list</a></div>
-${L.arranging || !m.places.length ? `<div class="labcard"><form data-lab-form="unit" class="labrow"><input name="name" required maxlength="100" placeholder="${m.level ? 'New here: e.g. Freezer −20 °C by the door' : 'New: e.g. 613 BSL-2 lab, or Freezer −80 °C'}" aria-label="Name of the new room, fridge or freezer">
-<select name="kind" aria-label="Kind">${kinds.replace(`value="${m.level ? 'freezer' : 'room'}"`, `value="${m.level ? 'freezer' : 'room'}" selected`)}</select><button class="btn">Add</button></form>
-<form data-lab-form="mappic" class="labrow"><label class="labhint">Floor plan picture${room ? ` for ${esc(room.name)}` : ''} (PDF, PNG or JPEG) <input type="file" name="picture" accept="application/pdf,image/png,image/jpeg,image/webp" required></label><button class="btn">Upload</button>
-${m.picture ? '<button type="button" class="link" data-map-nopic>Remove picture</button>' : ''}</form>
-${L.arranging ? '<p class="labhint">Drag boxes to where they are; drag the corner square to resize (rooms: trace them over the plan). Saved when you press Done.</p>' : ''}</div>` : ''}
-<div class="labmap-wrap"><div class="labmap-scroll"><svg class="labmap${L.arranging ? ' arranging' : ''}${m.picture ? ' haspic' : ''}" viewBox="0 0 ${m.w} ${m.h}" role="group" aria-label="${room ? esc(room.name) : 'Floor plan'}">
-${pic || `<rect class="room-outline" x="4" y="4" width="${m.w - 8}" height="${m.h - 8}" rx="14"/>`}${m.places.map(box).join('')}</svg></div>
-<aside id="lab-place" class="labcard labplace"${L.placeKey ? '' : ' hidden'}></aside></div>`;
-  }
-
-  const notebookLink = (entity, id) => L.me && L.me.notebook ? `${L.me.notebook}/${entity === 'experiments' ? 'experiments' : 'database'}.php?mode=view&id=${encodeURIComponent(id)}` : '#';
-
-  async function openPlace(key) {
-    L.placeKey = key; L.stashing = false;
-    $$('.labmap .place').forEach((g) => g.classList.toggle('sel', g.dataset.place === key));
-    const side = $('#lab-place'); if (!side) return;
-    side.hidden = false; side.innerHTML = '<p class="labhint">Opening…</p>';
-    try { const pl = await api('map/place?key=' + encodeURIComponent(key)); if (L.placeKey === key) drawPlace(side, pl); }
-    catch (err) { side.innerHTML = `<p>${esc(err.message)}</p>`; }
-  }
-
-  function notesHtml(pl) {
-    const open = pl.notes.filter((n) => !n.done_at), done = pl.notes.filter((n) => n.done_at);
-    return `<h4>Notes for others</h4>${open.map((n) => `<div class="pnote"><p>${esc(n.text)}</p><p class="labhint">${esc(n.name)} · ${esc(when(n.at))}
-<button type="button" class="link" data-note-done="${n.id}">✓ Done</button></p></div>`).join('') || '<p class="labhint">No open notes.</p>'}
-<form data-lab-form="note" class="labform"><textarea name="text" rows="2" maxlength="1000" required placeholder="e.g. Door does not close properly · Out of Taq, ordered" aria-label="New note"></textarea>
-<div class="labrow"><button class="btn">Leave note</button></div></form>
-${done.length ? `<details><summary class="labhint">${done.length} done</summary>${done.map((n) => `<p class="labhint"><s>${esc(n.text)}</s> · ${esc(n.name)}</p>`).join('')}</details>` : ''}`;
-  }
-
-  function drawPlace(side, pl) {
-    const kind = pl.type === 'instrument' ? 'instrument' : pl.key === 's:' + L.level ? 'room' : (L.map.places.find((p) => p.key === pl.key) || {}).kind;
-    const head = `<div class="labrow"><b>${ICON[kind] || '▢'} ${esc(pl.name)}</b>
-<button type="button" class="link" data-place-close aria-label="Close">✕</button></div>`;
-    if (pl.type === 'instrument') {
-      side.innerHTML = `${head}<p><span class="chip inst-${esc(pl.state.replace(' ', '-'))}">${esc(pl.state)}</span>${pl.responsible ? ` <span class="labhint">Responsible: ${esc(pl.responsible)}</span>` : ''}</p>
-${pl.now.map((x) => `<p>${esc(x.who)}: ${esc(x.title)} · until ${esc(x.until)}</p>`).join('')}
-${pl.later.length ? `<p class="labhint">Later today: ${pl.later.map((x) => `${esc(x.from)}–${esc(x.until)} ${esc(x.who)}`).join(', ')}</p>` : ''}
-<p class="labrow"><a class="btn" href="#planner">Plan a run</a><a class="link" href="${esc(notebookLink('items', pl.id))}" target="_blank" rel="noopener">Book in the notebook ↗</a></p>
-${L.map.rooms.length ? `<p class="labrow"><label class="labhint">Stands in <select data-inst-room="${esc(pl.key)}">${[['0', 'the floor plan'], ...L.map.rooms.map((r) => [String(r.id), r.name])].map(([v, t]) => `<option value="${esc(v)}"${Number(v) === L.map.level ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></p>` : ''}
-${notesHtml(pl)}`;
-      return;
-    }
-    const rows = pl.sections.map((s) => `<div class="psec" style="--d:${s.depth}"><p class="labhint">${s.depth ? '└ ' : ''}${esc(s.name)}</p>
-${s.items.map((it) => `<div class="labrow prow"><a href="${esc(notebookLink(it.entity, it.id))}" target="_blank" rel="noopener">${it.entity === 'experiments' ? '⚗ ' : ''}${esc(it.title)}</a>
-<span class="labhint">${esc(num(it.qty))}${it.unit && it.unit !== '•' ? ' ' + esc(it.unit) : ''} · ${esc(it.who)}</span>
-<button type="button" class="link" data-takeout="${esc(it.entity)}:${it.id}:${it.container}" title="Used up, thrown away or moved">Take out</button></div>`).join('')}</div>`).join('');
-    const count = pl.sections.reduce((n, s) => n + s.items.length, 0);
-    side.innerHTML = `${head}
-<button type="button" class="btn big" data-stash="${pl.id}">⬇ Put today’s products here</button><div id="lab-stash"></div>
-<h4>Inside (${count})</h4>${count ? rows : `${rows}<p class="labhint">Empty, as far as the notebook knows.</p>`}
-<form data-lab-form="shelf" class="labrow"><input name="name" required maxlength="100" placeholder="＋ Shelf or box inside" aria-label="New shelf or box">
-<select name="parent" aria-label="Inside">${pl.sections.map((s) => `<option value="${s.id}">${esc('· '.repeat(s.depth) + s.name)}</option>`).join('')}</select><button class="btn">Add</button></form>
-${notesHtml(pl)}`;
-  }
-
-  async function openStash(unit) {
-    const box = $('#lab-stash'); if (!box) return;
-    if (L.stashing) { L.stashing = false; box.innerHTML = ''; return; }
-    L.stashing = true; box.innerHTML = '<p class="labhint">Finding today’s runs…</p>';
-    try {
-      const runs = await api('map/today');
-      box.innerHTML = runs.length ? `<form data-lab-form="stash" data-unit="${esc(unit)}" class="labform">
-${runs.map((r) => `<label class="pick"><input type="checkbox" name="pick" value="${r.id}" checked> ${esc(r.title)}
-<input class="n" type="number" name="qty_${r.id}" min="1" max="999" value="${r.tubes}" aria-label="Tubes"> tubes</label>`).join('')}
-<div class="labrow"><button class="btn">Store here</button><span class="labhint">Each run then shows where its tubes went.</span></div></form>`
-        : '<p class="labhint">No ticks from you today yet. Runs saved from the Planner and ticks you add appear here.</p>';
-    } catch (err) { box.innerHTML = `<p>${esc(err.message)}</p>`; }
-  }
-
-  // dragging boxes while arranging (pointer events: mouse, pen and touch)
-  let drag = null;
-  document.addEventListener('pointerdown', (ev) => {
-    const g = ev.target.closest('.labmap.arranging .place'); if (!g) return;
-    const svg = g.ownerSVGElement, pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
-    const at = pt.matrixTransform(svg.getScreenCTM().inverse()), p = L.map.places.find((x) => x.key === g.dataset.place);
-    drag = { g, p, dx: at.x - p.x, dy: at.y - p.y, svg, resize: !!ev.target.closest('[data-grip]') }; g.setPointerCapture(ev.pointerId); ev.preventDefault();
-  });
-  document.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    const pt = drag.svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
-    const at = pt.matrixTransform(drag.svg.getScreenCTM().inverse());
-    const p = drag.p; p.moved = true;
-    if (drag.resize) {  // corner square: resize, then redraw so the label and grip follow
-      p.w = Math.round(Math.min(Math.max(at.x - p.x, 30), L.map.w - p.x) / 5) * 5;
-      p.h = Math.round(Math.min(Math.max(at.y - p.y, 24), L.map.h - p.y) / 5) * 5;
-      const r = drag.g.querySelector('rect'), grip = drag.g.querySelector('[data-grip]');
-      r.setAttribute('width', p.w); r.setAttribute('height', p.h); grip.setAttribute('x', p.w - 16); grip.setAttribute('y', p.h - 16);
-      return;
-    }
-    p.x = Math.round(Math.min(Math.max(at.x - drag.dx, 0), L.map.w - p.w) / 5) * 5;
-    p.y = Math.round(Math.min(Math.max(at.y - drag.dy, 0), L.map.h - p.h) / 5) * 5;
-    drag.g.setAttribute('transform', `translate(${p.x} ${p.y})`);
-  });
-  document.addEventListener('pointerup', () => { if (drag && drag.resize) drawMap($('#panel-map')); drag = null; });
-  document.addEventListener('keydown', (ev) => {
-    const g = ev.target.closest && ev.target.closest('.labmap .place');
-    if (g && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openPlace(g.dataset.place); }
-    const gn = ev.target.closest && ev.target.closest('.labgraph [data-node]');
-    if (gn && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); showNode(gn.dataset.node); }
-  });
-
-  async function mapClick(t) {
-    if (t.matches('[data-map-arrange]')) {
-      if (L.arranging) {
-        const moved = L.map.places.filter((p) => p.moved).map(({ key, kind, x, y, w, h }) => ({ key, kind, x, y, w, h, level: L.level }));
-        if (moved.length) { await api('map/layout', { method: 'POST', body: { places: moved } }); toast('Room layout saved'); }
-      }
-      L.arranging = !L.arranging; drawMap($('#panel-map')); if (L.placeKey && !L.arranging) openPlace(L.placeKey);
-    } else if (t.matches('[data-map-level]')) { L.level = Number(t.dataset.mapLevel); L.placeKey = null; renderMap(); }
-    else if (t.matches('[data-map-nopic]')) {
-      const fd = new FormData(); fd.append('remove', '1');
-      await api('map/picture?level=' + L.level, { method: 'POST', form: fd }); toast('Picture removed'); renderMap();
-    } else if (t.matches('[data-place]')) {
-      if (L.arranging) return;
-      const p = L.map.places.find((x) => x.key === t.dataset.place);
-      if (p && p.kind === 'room') { L.level = Number(p.key.slice(2)); L.placeKey = null; renderMap(); } else openPlace(t.dataset.place);
-    }
-    else if (t.matches('[data-place-close]')) { L.placeKey = null; $('#lab-place').hidden = true; $$('.labmap .place.sel').forEach((g) => g.classList.remove('sel')); }
-    else if (t.matches('[data-stash]')) openStash(t.dataset.stash);
-    else if (t.matches('[data-note-done]')) { await api(`map/notes/${t.dataset.noteDone}/done`, { method: 'POST', body: {} }); renderMap(); refreshBadges(); }
-    else if (t.matches('[data-takeout]')) {
-      const [entity, id, container] = t.dataset.takeout.split(':');
-      await api('map/takeout', { method: 'POST', body: { entity, id: Number(id), container: Number(container) } });
-      toast('Taken out. The record itself stays in the notebook.'); renderMap();
-    }
-  }
-
-  // ---------- Seminar: Never Ending Research Communication ----------
-  const WHY = { flagged: '⚑ flagged', result: '✓ result', question: '? open question' };
-  const dayName = (iso) => new Date(iso + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-
-  async function renderSeminar() {
-    const panel = $('#panel-seminar');
-    if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Putting the seminar together…</p>';
-    try { L.sem = await api('seminar'); drawSeminar(panel); } catch (err) { problem(panel, err); }
-  }
-
-  const semItems = () => (L.sem ? L.sem.people.flatMap((p) => p.items.map((t) => ({ ...t, person: p.name }))) : []);
-
-  function semItem(t) {
-    const gel = t.plan_id ? `<img class="semgel" src="${esc(L.base)}api/v1/plans/${t.plan_id}/gel" alt="Gel picture of ${esc(t.title)}" loading="lazy" onerror="this.remove()">` : '';
-    const last = t.comments.filter((c) => !c.text.startsWith('[Seminar ')).slice(-2);  // seminar remarks are listed below as notes
-    return `<div class="semitem" id="sem-${t.id}"><div class="labrow"><b>${esc(t.title)}</b>${t.why.map((w) => `<span class="chip ${esc(w)}">${esc(WHY[w] || w)}</span>`).join('')}
-<span class="labhint">${esc(when(t.at))}</span></div>
-${t.excerpt ? `<p class="labhint">${esc(t.excerpt)}</p>` : ''}${gel}
-${last.map((c) => `<div class="cm"><b>${esc(c.who)}</b>: ${esc(c.text)}</div>`).join('')}
-${t.notes.map((n) => `<div class="cm semnote"><b>${esc(n.name)}</b> at the seminar: ${esc(n.text)}</div>`).join('')}
-<form data-lab-form="semnote" data-exp="${t.id}" class="labrow"><input type="text" name="text" required maxlength="2000" placeholder="Remark or next step (goes to their Ticker)" aria-label="Seminar remark on ${esc(t.title)}"><button class="link">Add</button></form></div>`;
-  }
-
-  function drawSeminar(panel) {
-    const d = L.sem, s = d.seminar;
-    panel.innerHTML = `<div class="labcard semhead"><div class="labrow"><h2>${esc(dayName(s.day))}</h2>
-<span class="labhint">${d.count} on the agenda · everything since ${esc(new Date(d.since).toLocaleDateString())}</span></div>
-<p class="labhint">The agenda builds itself from the Ticker: ticks people flagged (⚑ in their Ticker), runs with a result, and ticks with an open question. Remarks made here go back to that person’s Ticker as comments, so the discussion carries on.</p>
-<div class="labrow"><button type="button" class="btn" data-sem-present ${d.count ? '' : 'disabled'}>▶ Present</button>
-<button type="button" class="link" data-sem-print>🖨 Handout</button>
-<form data-lab-form="semday" class="labrow"><label class="labhint">Date <input type="date" name="day" value="${esc(s.day)}" required></label><button class="link">Move</button></form>
-<button type="button" class="link" data-sem-close>Close and open the next one</button>
-${d.guide ? `<a class="link" href="${esc(d.guide)}" target="_blank" rel="noopener">How we run the discussion ↗</a>` : ''}</div></div>
-${d.people.map((p) => `<section class="labcard semperson"><h3>${esc(p.name)} <span class="labhint">${p.items.length}</span></h3>${p.items.map(semItem).join('')}</section>`).join('')
-  || '<p class="labhint">Nothing yet. Flag a tick with ⚑ in the Ticker, or read a gel in the Planner, and it appears here.</p>'}
-${d.past.length ? `<details class="labcard"><summary>Earlier seminars</summary>${d.past.map((x) => `<p><button type="button" class="link" data-sem-minutes="${x.id}">${esc(x.title)}</button></p>`).join('')}<div id="sem-minutes"></div></details>` : ''}
-${d.not_on_agenda ? `<p class="labhint">${d.not_on_agenda} other recent ticks are not on the agenda (no flag, result or question).</p>` : ''}`;
-  }
-
-  function present(i) {
-    const items = semItems(); let ov = $('#sem-present');
-    if (i < 0 || i >= items.length) { if (ov) ov.remove(); L.slide = -1; document.body.classList.remove('sem-presenting'); renderSeminar(); return; }
-    L.slide = i;
-    if (!ov) { ov = document.createElement('div'); ov.id = 'sem-present'; ov.className = 'sempresent'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Seminar presentation'); document.body.append(ov); document.body.classList.add('sem-presenting'); }
-    const t = items[i];
-    ov.innerHTML = `<div class="semslide"><p class="labhint">${esc(t.person)} · ${i + 1} / ${items.length}</p><h1>${esc(t.title)}</h1>
-<p>${t.why.map((w) => `<span class="chip ${esc(w)}">${esc(WHY[w] || w)}</span>`).join(' ')}</p>
-${t.plan_id ? `<img src="${esc(L.base)}api/v1/plans/${t.plan_id}/gel" alt="Gel picture" onerror="this.remove()">` : ''}
-${t.excerpt ? `<p class="big">${esc(t.excerpt)}</p>` : ''}
-${t.comments.filter((c) => !c.text.startsWith('[Seminar ')).slice(-3).map((c) => `<div class="cm"><b>${esc(c.who)}</b>: ${esc(c.text)}</div>`).join('')}
-${t.notes.map((n) => `<div class="cm semnote"><b>${esc(n.name)}</b>: ${esc(n.text)}</div>`).join('')}
-<form data-lab-form="semnote" data-exp="${t.id}" data-present="1" class="labrow"><input type="text" name="text" required maxlength="2000" placeholder="Remark or next step for ${esc(t.person)}" aria-label="Remark"><button class="btn">Add</button></form></div>
-<div class="semnav"><button type="button" class="btn" data-sem-slide="${i - 1}" ${i ? '' : 'disabled'}>← Back</button><button type="button" class="link" data-sem-slide="-1">✕ End</button><button type="button" class="btn" data-sem-slide="${i + 1}">${i + 1 < items.length ? 'Next →' : 'Finish'}</button></div>`;
-    $('button[data-sem-slide]', ov) && ov.querySelector(`[data-sem-slide="${i + 1}"]`).focus();
-  }
-  document.addEventListener('keydown', (ev) => {
-    if (L.slide < 0 || ev.target.matches('input,textarea')) return;
-    if (ev.key === 'ArrowRight' || ev.key === 'PageDown') present(L.slide + 1);
-    else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') present(Math.max(0, L.slide - 1));
-    else if (ev.key === 'Escape') present(-1);
-  });
-
-  // ---------- the wall screen: a display key shows the Seminar agenda as a slideshow, read-only ----------
-  const WALL_SLIDE_MS = 20000, WALL_RELOAD_MS = 5 * 60000;
-  async function wallShow() {
-    document.body.classList.add('lab-wall');
-    let i = 0, loaded = 0;
-    const tick = async () => {
-      if (!L.sem || Date.now() - loaded > WALL_RELOAD_MS) {
-        try { L.sem = await api('seminar'); loaded = Date.now(); } catch { /* keep the last agenda */ }
-      }
-      const items = semItems();
-      wallSlide(items.length ? items[i % items.length] : null, items.length ? (i % items.length) + 1 : 0, items.length);
-      i += 1;
-    };
-    await tick();
-    setInterval(tick, WALL_SLIDE_MS);
-  }
-
-  function wallSlide(t, n, total) {
-    let ov = $('#sem-present');
-    if (!ov) { ov = document.createElement('div'); ov.id = 'sem-present'; ov.className = 'sempresent wall'; ov.setAttribute('aria-live', 'polite'); document.body.append(ov); }
-    const sem = (L.sem && L.sem.seminar) || {};
-    const day = sem.day ? new Date(sem.day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
-    if (!t) {
-      ov.innerHTML = `<div class="semslide"><p class="labhint">Workgroup seminar${day ? ' · ' + esc(day) : ''}</p><h1>The agenda fills itself</h1>
-<p class="big">Flag a tick for the seminar (⚑ in the Ticker), add a gel result, or ask a question in a comment: it appears here.</p></div>`;
-      return;
-    }
-    ov.innerHTML = `<div class="semslide"><p class="labhint">Workgroup seminar${day ? ' · ' + esc(day) : ''} · ${esc(t.person)} · ${n} / ${total}</p><h1>${esc(t.title)}</h1>
-<p>${t.why.map((w) => `<span class="chip ${esc(w)}">${esc(WHY[w] || w)}</span>`).join(' ')}</p>
-${t.excerpt ? `<p class="big">${esc(t.excerpt)}</p>` : ''}
-${t.comments.filter((c) => !c.text.startsWith('[Seminar ')).slice(-3).map((c) => `<div class="cm"><b>${esc(c.who)}</b>: ${esc(c.text)}</div>`).join('')}
-${t.notes.map((n2) => `<div class="cm semnote"><b>${esc(n2.name)}</b>: ${esc(n2.text)}</div>`).join('')}</div>`;
-  }
-
-  async function semClick(t) {
-    if (t.matches('[data-sem-flag]')) {
-      await api('seminar/flag', { method: 'POST', body: { exp: Number(t.dataset.semFlag), on: t.dataset.on === '1' } });
-      toast(t.dataset.on === '1' ? 'On the next seminar' : 'Taken off the seminar'); renderTicker();
-    } else if (t.matches('[data-sem-present]')) present(0);
-    else if (t.matches('[data-sem-slide]')) present(Number(t.dataset.semSlide));
-    else if (t.matches('[data-sem-print]')) { document.body.classList.add('sem-print'); window.print(); document.body.classList.remove('sem-print'); }
-    else if (t.matches('[data-sem-close]')) {
-      const r = await api('seminar/close', { method: 'POST', body: {} });
-      toast(`Minutes kept. Next seminar: ${dayName(r.next.day)}`); renderSeminar();
-    } else if (t.matches('[data-sem-minutes]')) {
-      const m = await api('seminar/' + t.dataset.semMinutes), box = $('#sem-minutes');
-      const mm = m.minutes || { people: [] };
-      box.innerHTML = `<h4>${esc(m.title)}</h4>${mm.people.map((p) => `<p><b>${esc(p.name)}</b></p><ul>${p.items.map((it) => `<li>${esc(it.title)}${it.notes.map((n) => `<br><span class="labhint">${esc(n.name)}: ${esc(n.text)}</span>`).join('')}</li>`).join('')}</ul>`).join('') || '<p class="labhint">Nothing was on the agenda.</p>'}`;
-    }
-  }
-
-  // ---------- Ask PAIvik: one sentence -> the Planner filled in, or a note written to the notebook ----------
-  async function askPaivik(text) {
-    const out = $('#lab-ask-out'); out.hidden = false; out.innerHTML = '<span class="labhint">Working on it…</span>';
-    try {
-      const r = await api('ask', { method: 'POST', body: { text } });
-      if (r.kind === 'plan') {
-        L.choice = { ...L.choice, ...r.choices, volumes: {}, volume_ul: '', template_ul: '' };
-        L.askFound = r.found; L.runId = null; out.hidden = true; out.innerHTML = '';
-        L.proto = { type: 'pcr', id: 'default', title: '', pcr: true };
-        const panel = $('#panel-planner'); if (panel) panel.innerHTML = '';
-        if (location.hash !== '#planner') location.hash = 'planner'; else renderPlanner();
-        $('#lab-ask-text').value = '';
-      } else if (r.kind === 'change') {
-        out.innerHTML = r.status === 'committed'
-          ? `✓ Written to the notebook: ${esc(r.summary)} <a href="${esc(r.url)}" target="_blank" rel="noopener">details / fix ↗</a>`
-          : `Not written yet: ${esc(r.questions.join(' ') || r.summary)} <a href="${esc(r.url)}" target="_blank" rel="noopener">answer on the review page ↗</a>`;
-        $('#lab-ask-text').value = '';
-      } else if (r.kind === 'model_off') {
-        out.innerHTML = `The drafting model is off right now, so this was not sorted into an entry. <button type="button" class="link" data-ask-tick>Add it as a new tick instead</button>`;
-        out.dataset.text = r.text;
-      }
-    } catch (err) { if (err.code === 'NO_KEY' || err.code === 'SIGN_IN') { out.hidden = true; location.hash = 'ticker'; } else out.textContent = err.message; }
-  }
-
-  // ---------- Manuscripts (Manu-Ticker): ticks for a paper -> Materials & Methods outline ----------
-  // A tiny Markdown reader for the outline the gateway compiles (headings, lists, tables, italics). Text is escaped first.
-  function md(src) {
-    const out = []; let list = 0, table = null;
-    const inline = (t) => esc(t).replace(/_([^_]+)_/g, '<em>$1</em>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[(E\d+)\]/g, '<span class="src">[$1]</span>');
-    const flush = () => { while (list) { out.push('</ul>'); list--; } if (table) { out.push(`<div class="mdtable"><table>${table.join('')}</table></div>`); table = null; } };
-    for (const line of String(src).split('\n')) {
-      const h = line.match(/^(#{1,4})\s+(.*)/), li = line.match(/^(\s*)-\s+(.*)/), row = line.match(/^\|(.*)\|\s*$/);
-      if (row) { if (list) flush(); if (/^\|[\s|:-]+\|$/.test(line)) continue; table = table || []; const cells = row[1].split('|').map((c) => c.trim());
-        table.push(`<tr>${cells.map((c) => `<${table.length ? 'td' : 'th'}>${inline(c)}</${table.length ? 'td' : 'th'}>`).join('')}</tr>`); continue; }
-      if (table) flush();
-      if (h) { flush(); const n = Math.min(h[1].length + 1, 5); out.push(`<h${n}>${inline(h[2])}</h${n}>`); }
-      else if (li) { const depth = li[1].length >= 2 ? 2 : 1; while (list < depth) { out.push('<ul>'); list++; } while (list > depth) { out.push('</ul>'); list--; } out.push(`<li>${inline(li[2])}</li>`); }
-      else if (line.trim()) { flush(); out.push(`<p>${inline(line)}</p>`); }
-      else flush();
-    }
-    flush(); return out.join('');
-  }
-
-  async function renderManuscripts() {
-    const panel = $('#panel-manuscripts');
-    if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Loading manuscripts…</p>';
-    try {
-      L.manus = await api('manuscripts');
-      if (L.manuId) return drawManuscript(panel, await api('manuscripts/' + L.manuId));
-      panel.innerHTML = `<div class="labcard"><h2>Manuscripts</h2>
-<p class="labhint">Collect ticks for a paper (📄 in the Ticker). PAIvik compiles a Materials &amp; Methods outline from the notebook: every line cites its tick, and gaps (missing supplier, sequence, gel conditions…) are listed. The lab’s own model or Claude can then turn it into prose; nothing is written back.</p>
-<form data-lab-form="manu" class="labrow"><input name="title" required maxlength="300" placeholder="Working title, e.g. Snail gut bacterial communities" aria-label="Manuscript working title"><button class="btn">Start</button></form></div>
-${L.manus.map((m) => `<button type="button" class="labcard manucard" data-manu-open="${m.id}"><b>${esc(m.title)}</b><span class="labhint">${m.ticks} tick${m.ticks === 1 ? '' : 's'} · started by ${esc(m.created_by)}</span></button>`).join('')}`;
-    } catch (err) { problem(panel, err); }
-  }
-
-  function drawManuscript(panel, m) {
-    const o = m.outline;
-    panel.innerHTML = `<p><button type="button" class="link" data-manu-open="0">← All manuscripts</button></p>
-<div class="labcard"><h2>${esc(m.title)}</h2>
-<p class="labhint">${m.ticks.length} tick${m.ticks.length === 1 ? '' : 's'}. Add more from the Ticker (📄 Add to manuscript).${o.hidden.length ? ` ${o.hidden.length} tick(s) are not readable for you and were left out.` : ''}</p>
-<ul class="tight">${m.ticks.map((t) => `<li>[E${t.experiment_id}] ${esc(t.title)} <span class="labhint">added by ${esc(t.added_by)}</span> <button type="button" class="link" data-manu-remove="${t.experiment_id}">remove</button></li>`).join('')}</ul></div>
-<div class="labcard manuoutline"><div class="labrow"><b>Materials &amp; Methods outline</b><button type="button" class="link" data-manu-copy>Copy as Markdown</button>
-<button type="button" class="btn" data-manu-draft ${m.ticks.length ? '' : 'disabled'}>Write prose with the lab’s model</button></div>
-<p class="labhint">Or ask Claude: “use get_manuscript_outline for manuscript ${m.id} and write the Methods”.</p>${md(o.markdown)}</div>
-${m.drafts.map((d) => `<details class="labcard"><summary>Prose draft · ${esc(when(d.created_at))} · ${esc(d.model)}</summary><div class="manudraft">${md(d.text)}</div>
-<button type="button" class="link" data-manu-copydraft="${d.id}">Copy</button></details>`).join('')}`;
-    L.manuDoc = m;
-  }
-
-  async function manuClick(t) {
-    if (t.matches('[data-manu-open]')) { L.manuId = Number(t.dataset.manuOpen) || null; $('#panel-manuscripts').innerHTML = ''; renderManuscripts(); }
-    else if (t.matches('[data-manu-remove]')) { await api(`manuscripts/${L.manuId}/ticks`, { method: 'POST', body: { remove: Number(t.dataset.manuRemove) } }); renderManuscripts(); }
-    else if (t.matches('[data-manu-copy]')) { await navigator.clipboard.writeText(L.manuDoc.outline.markdown); toast('Outline copied'); }
-    else if (t.matches('[data-manu-copydraft]')) { const d = L.manuDoc.drafts.find((x) => x.id === Number(t.dataset.manuCopydraft)); await navigator.clipboard.writeText(d.text); toast('Draft copied'); }
-    else if (t.matches('[data-manu-draft]')) {
-      t.disabled = true; t.textContent = 'Writing… (the lab’s model can take a few minutes)';
-      try { await api(`manuscripts/${L.manuId}/draft`, { method: 'POST', body: {} }); toast('Prose draft ready'); renderManuscripts(); }
-      finally { t.disabled = false; t.textContent = 'Write prose with the lab’s model'; }
-    }
-  }
-
   // ---------- Feedback: bugs, ideas and questions about PAIvik itself ----------
   const FB_KIND = { bug: '🐞 Bug', idea: '💡 Idea', question: '❓ Question', note: '📝 Note' };
   const FB_STATUS = { new: 'New', planned: 'Planned', needs_info: 'Waiting for reporter', fixed: 'Fixed', wontfix: 'Won’t fix', duplicate: 'Duplicate' };
-  const VIEW_NAMES = { graph: 'Graph', inbox: 'Inbox', review: 'Review changes', library: 'Library', labgraph: 'Lab projects', ticker: 'Ticker', planner: 'Planner', seminar: 'Seminar', manuscripts: 'Manuscripts', map: 'Lab map', instruments: 'Instruments', about: 'About' };
+  const VIEW_NAMES = { graph: 'Graph', inbox: 'Inbox', review: 'Review changes', library: 'Library', labgraph: 'Lab projects', ticker: 'Ticker', planner: 'Planner', instruments: 'Instruments', about: 'About' };
 
   async function renderFeedback() {
     const panel = $('#panel-feedback');
@@ -1118,6 +713,13 @@ ${x.maintainer ? `<p class="labhint">Or let Claude work through the inbox: “us
     ev.preventDefault();
     L.fbPic = file;
     const s = $('#fb-pasted'); if (s) s.textContent = `✓ screenshot pasted (${Math.round(file.size / 1024)} KB)`;
+  });
+
+  const notebookLink = (entity, id) => L.me && L.me.notebook ? `${L.me.notebook}/${entity === 'experiments' ? 'experiments' : 'database'}.php?mode=view&id=${encodeURIComponent(id)}` : '#';
+
+  document.addEventListener('keydown', (ev) => {
+    const gn = ev.target.closest && ev.target.closest('.labgraph [data-node]');
+    if (gn && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); showNode(gn.dataset.node); }
   });
 
   // ---------- Lab projects: the project graph from notebook links ----------
@@ -1187,24 +789,9 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
     else if (t.matches('[data-lab-vol]')) { L.choice.volumes[t.dataset.labVol] = t.value; updatePreview(); }
     else if (t.matches('[data-lab-total]')) { L.choice[t.dataset.labTotal] = t.value; updatePreview(); }
     else if (t.matches('[data-lab-tickwho]')) { L.tickWho = t.value; renderTicker(); }
-    else if (t.matches('[data-bench-pick]')) {
-      api(`plans/${L.runId}/bench`, { method: 'POST', body: { bench: t.value || null } })
-        .then((r) => { L.run = r; toast(t.value ? 'Shown on the bench screen' : 'Taken off the bench screen'); renderPlanner(); })
-        .catch((err) => toast(err.message));
-    }
     else if (t.matches('[data-fb-filter]')) { L.fbFilter = t.value; renderFeedback(); }
     else if (t.matches('[data-fb-file]')) { L.fbPic = t.files[0] || null; const s = $('#fb-pasted'); if (s) s.textContent = ''; }
     else if (t.matches('[data-proj-pick]')) { L.projId = Number(t.value); renderLabGraph(); }
-    else if (t.matches('[data-manu-add]') && t.value) {
-      const mid = Number(t.value), title = t.selectedOptions[0].textContent; t.value = '';
-      api(`manuscripts/${mid}/ticks`, { method: 'POST', body: { add: [Number(t.dataset.manuAdd)] } })
-        .then((r) => toast(r.added ? `Added to “${title}”` : 'Already in that manuscript')).catch((err) => toast(err.message));
-    }
-    else if (t.matches('[data-inst-room]')) {
-      const p = L.map.places.find((x) => x.key === t.dataset.instRoom) || { w: 130, h: 84 };
-      api('map/layout', { method: 'POST', body: { places: [{ key: t.dataset.instRoom, kind: 'instrument', x: 435, y: 250, w: p.w, h: p.h, level: Number(t.value) }] } })
-        .then(() => { toast('Moved'); L.placeKey = null; renderMap(); }).catch((err) => toast(err.message));
-    }
   });
   document.addEventListener('input', (ev) => {
     if (ev.target.matches('[data-ref-q]')) { L.refQ = ev.target.value; clearTimeout(L.refTimer); L.refTimer = setTimeout(refSearch, 300); return; }
@@ -1235,15 +822,6 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
       api(`balances/${id}`, { method: 'POST', body: { action: bc.dataset.balCmd } }).then(() => toast(bc.dataset.balCmd === 'zero' ? 'Zeroed' : 'Tared')).catch((err) => toast(err.message));
       return;
     }
-    const bh = ev.target.closest('[data-bench-show],[data-bench-leave]');
-    if (bh && L.atBench) {
-      const id = L.atBench.bench.id;
-      (bh.matches('[data-bench-leave]')
-        ? api(`benches/${id}/leave`, { method: 'POST', body: {} }).then(() => { L.atBench = null; toast('Left the bench'); delete $('#panel-planner').dataset.mode; renderPlanner(); })
-        : api(`plans/${bh.dataset.benchShow}/bench`, { method: 'POST', body: { bench: id } }).then(() => { toast(`Shown on the ${L.atBench.bench.name}`); openRun(bh.dataset.benchShow); }))
-        .catch((err) => toast(err.message));
-      return;
-    }
     const pp = ev.target.closest('[data-proto-pick],[data-proto-back],[data-pio-import],[data-gen-save]');
     if (pp) {
       if (pp.matches('[data-gen-save]')) { saveGen(pp); return; }
@@ -1261,8 +839,6 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
     }
     const fbt = ev.target.closest('[data-fb-open],#lab-report');
     if (fbt) { fbClick(fbt).catch((err) => toast(err.message)); return; }
-    const mc = ev.target.closest('[data-manu-open],[data-manu-remove],[data-manu-copy],[data-manu-copydraft],[data-manu-draft]');
-    if (mc) { manuClick(mc).catch((err) => toast(err.message)); return; }
     const ak = ev.target.closest('[data-ask-clear],[data-ask-tick]');
     if (ak) {
       if (ak.matches('[data-ask-clear]')) { L.askFound = null; const b = $('.askfound'); if (b) b.remove(); }
@@ -1274,10 +850,6 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
       }
       return;
     }
-    const sm = ev.target.closest('[data-sem-flag],[data-sem-present],[data-sem-slide],[data-sem-print],[data-sem-close],[data-sem-minutes]');
-    if (sm) { semClick(sm).catch((err) => toast(err.message)); return; }
-    const m = ev.target.closest('[data-map-arrange],[data-map-level],[data-map-nopic],[data-place],[data-place-close],[data-stash],[data-note-done],[data-takeout]');
-    if (m) { mapClick(m).catch((err) => toast(err.message)); return; }
     const t = ev.target.closest('[data-lab-save],[data-lab-run],[data-lab-back],[data-lab-retry],#lab-timer');
     if (!t) return;
     if (t.matches('[data-lab-save]')) saveRun(t);
@@ -1318,35 +890,9 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
         const calls = {}; L.run.plan.lanes.forEach((l) => { const v = fd.get('lane_' + l.lane); if (v) calls[l.lane] = v; });
         L.run = await api(`plans/${L.runId}/results`, { method: 'POST', body: { calls, note: fd.get('note') || '' } });
         toast('Result written to the notebook'); renderPlanner();
-      } else if (kind === 'unit') {
-        await api('map/units', { method: 'POST', body: { name: fd.get('name'), kind: fd.get('kind'), level: L.level } });
-        toast('Added. Drag it to where it stands.'); L.arranging = true; renderMap();
-      } else if (kind === 'mappic') {
-        const up = new FormData(); up.append('picture', fd.get('picture'));
-        await api('map/picture?level=' + L.level, { method: 'POST', form: up });
-        toast('Floor plan added. Arrange: trace the rooms over it.'); L.arranging = true; renderMap();
-      } else if (kind === 'shelf') {
-        await api('map/units', { method: 'POST', body: { name: fd.get('name'), parent: fd.get('parent') } });
-        toast('Shelf added'); renderMap();
-      } else if (kind === 'note') {
-        await api('map/notes', { method: 'POST', body: { key: L.placeKey, text: fd.get('text') } });
-        toast('Note left for others'); renderMap(); refreshBadges();
-      } else if (kind === 'stash') {
-        const picks = fd.getAll('pick').map((id) => ({ id: Number(id), qty: Number(fd.get('qty_' + id) || 1) }));
-        const r = await api('map/stash', { method: 'POST', body: { unit: Number(f.dataset.unit), picks } });
-        toast(`Stored ${r.stored.length} run${r.stored.length === 1 ? '' : 's'} here`); renderMap();
       } else if (kind === 'project') {
         const r = await api('projects', { method: 'POST', body: { title: fd.get('title') } });
         L.projId = r.id; L.cat = null; toast('Project added; pick it in the Planner for its runs'); renderLabGraph();
-      } else if (kind === 'manu') {
-        const r = await api('manuscripts', { method: 'POST', body: { title: fd.get('title') } });
-        L.manuId = r.id; L.manus = null; toast('Started. Add ticks from the Ticker with 📄.'); $('#panel-manuscripts').innerHTML = ''; renderManuscripts();
-      } else if (kind === 'semnote') {
-        await api('seminar/note', { method: 'POST', body: { exp: Number(f.dataset.exp), text: fd.get('text') } });
-        toast('Remark added; it is in their Ticker now');
-        if (f.dataset.present) { const i = L.slide; L.sem = await api('seminar'); present(i); f.reset(); } else renderSeminar();
-      } else if (kind === 'semday') {
-        await api('seminar/day', { method: 'POST', body: { day: fd.get('day') } }); toast('Seminar moved'); renderSeminar();
       } else if (kind === 'balance') {
         const r = await api(`balances/${f.dataset.bal}`, { method: 'POST', body: { action: 'record', experiment: Number(f.dataset.exp), label: fd.get('label') } });
         toast(`Recorded ${r.value} ${r.unit}${r.label ? ' (' + r.label + ')' : ''} in the experiment`); f.reset();
