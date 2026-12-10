@@ -20,7 +20,7 @@
     preview: null, runId: null, run: null, people: null, tickWho: 'me', timers: [],
     refEntry: null, refTimer: null, askFound: null, manus: null, manuId: null, projId: null, graph: null, map: null, level: 0, placeKey: null, arranging: false, stashing: false, sem: null, slide: -1,
     proto: null, protoQ: '', pioResults: null,
-    fb: null, fbId: null, fbFilter: 'open', fbFrom: '', fbPic: null,
+    fb: null, fbId: null, fbFilter: 'open', fbFrom: '', fbPic: null, around: null,
   };
 
   // ---------- talking to the gateway ----------
@@ -210,13 +210,39 @@ ${r.later.length ? `<p class="labhint">Later today: ${r.later.map((x) => `${esc(
     } catch (err) { problem(panel, err); }
   }
 
+  // ---------- Who's around (opt-in status board) ----------
+  // Not a location tracker: people switch it on for themselves; statuses end by themselves (the end of the day,
+  // or the 'until' date for a conference or leave). Shown on the Ticker and the Lab map.
+  async function loadAround() { L.around = await api('around').catch(() => null); return L.around; }
+
+  function aroundHtml() {
+    const a = L.around;
+    if (!a) return '';
+    const day = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    const today = new Date().toDateString();
+    const people = a.people.map((p) => `<li class="around-${esc(p.state)}"><b>${esc(p.name)}</b> <span>${esc(p.label)}</span>${p.note ? ` · ${esc(p.note)}` : ''}${
+      p.until && new Date(p.until).toDateString() !== today ? ` <span class="labhint">until ${esc(day(p.until))}</span>` : ''}</li>`).join('');
+    const me = a.me;
+    const opts = [['', '— no status —'], ...Object.entries(a.states)].map(([v, t]) => `<option value="${esc(v)}"${v === me.state ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    const until = me.until ? new Date(me.until).toLocaleDateString('sv-SE') : '';
+    const mine = me.opted_in
+      ? `<form data-lab-form="around" class="labrow around-me"><select name="state" aria-label="My status">${opts}</select>
+<input name="note" maxlength="80" value="${esc(me.note)}" placeholder="Note, e.g. ISME, Lyon" aria-label="Note">
+<label class="labhint">until <input type="date" name="until" value="${esc(until)}" aria-label="Until (conference or leave)"></label>
+<button class="btn">Set</button><button type="button" class="link" data-around-opt="0">Stop showing me</button></form>`
+      : `<p class="labhint">You are not on this board. <button type="button" class="link" data-around-opt="1">Show me here</button> (you choose your status; it ends by itself, and nothing else is recorded).</p>`;
+    return `<details class="labcard around" open><summary><b>Who's around</b> <span class="labhint">${a.people.length ? `${a.people.filter((p) => p.state === 'in').length} in the lab` : 'nobody has set a status'}</span></summary>
+${people ? `<ul class="around-list">${people}</ul>` : ''}${mine}
+<p class="labhint">"In the lab" and "Working elsewhere" end at 20:00; a conference or leave ends on its date. Scanning a bench screen sets "In the lab".</p></details>`;
+  }
+
   // ---------- Ticker ----------
   async function renderTicker() {
     if (!L.manus) L.manus = await api('manuscripts').catch(() => []);  // for the 📄 Add to manuscript picker
     const panel = $('#panel-ticker');
     if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Loading ticks…</p>';
     try {
-      const [feed, people] = await Promise.all([api('ticker?user=' + encodeURIComponent(L.tickWho)), L.people || api('people')]);
+      const [feed, people] = await Promise.all([api('ticker?user=' + encodeURIComponent(L.tickWho)), L.people || api('people'), loadAround()]);
       L.people = people;
       const mineView = feed.owner === feed.me;
       const opts = [['me', 'My ticks'], ['all', 'Workgroup (all I can see)'], ...people.filter((p) => p.id !== feed.me).map((p) => [String(p.id), p.name])]
@@ -225,7 +251,7 @@ ${r.later.length ? `<p class="labhint">Later today: ${r.later.map((x) => `${esc(
       feed.ticks.forEach((t) => { const d = t.at.slice(0, 10); (days[d] = days[d] || []).push(t); });
       const who = feed.owner === null ? 'all' : feed.owner;
       const open = new Set($$('.tick[open]', panel).map((d) => d.id));  // keep what the person had open
-      panel.innerHTML = `<div class="labrow"><select data-lab-tickwho aria-label="Whose ticks">${opts}</select>
+      panel.innerHTML = `${aroundHtml()}<div class="labrow"><select data-lab-tickwho aria-label="Whose ticks">${opts}</select>
 <a class="btn" href="${esc(printToday())}" target="_blank" rel="noopener">🖨 Print my day's work</a>
 <span class="labhint">You see what the notebook lets you read: yours, ones shared with you, and as team admin the whole workgroup.</span></div>
 ${mineView ? `<form data-lab-form="tick" class="labcard labform"><input type="text" name="title" required maxlength="200" placeholder="New tick: what did you do?" aria-label="New tick title">
@@ -669,7 +695,7 @@ ${p.mine ? '<div class="labrow"><input type="text" name="note" maxlength="500" p
     const panel = $('#panel-map');
     if (!panel.innerHTML) panel.innerHTML = '<p class="labhint">Loading the lab map…</p>';
     try {
-      L.map = await api('map?level=' + L.level);
+      [L.map] = await Promise.all([api('map?level=' + L.level), loadAround()]);
       drawMap(panel);
       if (L.placeKey && L.map.places.some((x) => x.key === L.placeKey)) openPlace(L.placeKey);
       else if (L.level) openPlace('s:' + L.level);  // inside a room: its own notes and contents
@@ -696,7 +722,7 @@ ${L.arranging ? `<rect class="grip" data-grip width="16" height="16" x="${p.w - 
     };
     const crumbs = [`<button type="button" class="link" data-map-level="0"${m.level ? '' : ' aria-current="page"'}>Floor</button>`,
       ...m.trail.map((t, i) => (i === m.trail.length - 1 ? `<b>${esc(t.name)}</b>` : `<button type="button" class="link" data-map-level="${t.id}">${esc(t.name)}</button>`))].join(' › ');
-    panel.innerHTML = `<div class="labrow"><b class="mapcrumbs">${crumbs}</b>
+    panel.innerHTML = `${m.level ? '' : aroundHtml()}<div class="labrow"><b class="mapcrumbs">${crumbs}</b>
 <span class="labhint">${m.places.length ? (m.level ? 'Tap a fridge, freezer or instrument: see what is in it, leave a note, or put today’s products there.' : 'Tap a room to go in, or a fridge or instrument to see it.') : (m.level ? 'Nothing placed in this room yet.' : 'No storage yet: add a room or your first fridge.')}</span>
 <button type="button" class="link" data-map-arrange>${L.arranging ? '✓ Done arranging' : '✥ Arrange'}</button>
 <a class="link" href="#instruments">Instrument list</a></div>
@@ -1270,7 +1296,10 @@ ${ins.length ? `<p class="labhint">${n.kind === 'material' ? 'Used in' : 'From'}
     if (kind === 'ask') { if (btn) btn.disabled = true; await askPaivik(String(fd.get('text') || '').trim()); if (btn) btn.disabled = false; return; }
     if (btn) btn.disabled = true;
     try {
-      if (kind === 'key') {
+      if (kind === 'around') {
+        L.around = await api('around', { method: 'POST', body: { state: fd.get('state'), note: fd.get('note'), until: fd.get('until') } });
+        toast(L.around.me.state ? `Status: ${L.around.me.label}` : 'Status cleared'); render(currentView());
+      } else if (kind === 'key') {
         await api('keys', { method: 'POST', body: { key: fd.get('key') } });
         L.me = await api('me'); toast('Notebook account connected'); refreshBadges(); render(currentView());
       } else if (kind === 'tick') {
